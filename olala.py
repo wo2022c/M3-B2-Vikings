@@ -1,30 +1,61 @@
 """Appel d'Olala mini en local, avec une sortie JSON imposée par un schéma.
 
-Exemple fourni pour la tâche 3 : il suppose que la version de llama.cpp qui prend en charge Olala
-est compilée, et que LLAMA_EXE et OLALA_GGUF sont renseignés dans .env.
+Exemple fourni pour la tâche 3, adapté :
+- llama.cpp (fork OVHai-LLM, commit 7c8d1e7) tourne dans un conteneur, cf. olala/Dockerfile ;
+- LLAMA_EXE pointe vers olala/llama-completion.sh, OLALA_GGUF vers les poids (.env) ;
+- llama-cli de ce fork échoue dès qu'un schéma JSON est imposé (« Failed to initialize samplers »).
+  Le prompt est donc construit ici avec le gabarit d'Olala (olala/chat_template.jinja, copié de
+  la fiche Hugging Face), raisonnement désactivé, puis passé à llama-completion avec le schéma.
+
+classer_olala_serveur() envoie le même prompt au conteneur llama-server (docker-compose.yml) :
+le modèle reste chargé entre deux avis.
 """
 import json
 import os
 import re
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
+import jinja2
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 SCHEMA = ROOT / "schema_avis.json"
+OLALA_URL = os.environ.get("OLALA_URL", "http://127.0.0.1:8090")
+
+
+def _gabarit():
+    source = (ROOT / "olala" / "chat_template.jinja").read_text(encoding="utf-8")
+    # {% generation %} est une balise propre à transformers : sans effet sur le rendu
+    source = re.sub(r"\{%-?\s*(end)?generation\s*-?%\}", "", source)
+    env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"])
+    return env.from_string(source)
+
+
+GABARIT = _gabarit()
+
+
+def construire_prompt(texte: str, consigne: str) -> str:
+    """Consigne en message système, avis en message utilisateur, réponse ouverte dans le canal final."""
+    prompt = GABARIT.render(
+        messages=[{"role": "system", "content": consigne}, {"role": "user", "content": "Avis : " + texte}],
+        add_generation_prompt=True, reasoning_effort="disabled",  # sans raisonnement
+    )
+    return prompt + "<|channel_start|>final<|content|>"
 
 
 def classer_olala(texte: str, consigne: str, n_max: int = 160) -> tuple[dict, float]:
     """Classe un avis. Renvoie (réponse décodée, secondes). Réponse vide si le JSON est illisible."""
     commande = [
         os.environ["LLAMA_EXE"], "-m", os.environ["OLALA_GGUF"],
-        "--jinja", "-st", "-rea", "off",           # un seul tour, sans raisonnement
-        "-sys", consigne, "-p", "Avis : " + texte,
+        "-no-cnv", "-p", construire_prompt(texte, consigne),  # prompt déjà mis en forme
         "-jf", str(SCHEMA),                         # la sortie doit respecter le schéma
         "-n", str(n_max), "-t", os.environ.get("THREADS", "6"), "-c", "4096",
+        "-fa", "on", "-nr",                         # réglages processeur conseillés par la fiche
         "--temp", "0.8", "--top-p", "0.9", "--top-k", "40",  # réglages conseillés sur la fiche du modèle
         "--no-display-prompt",
     ]
@@ -35,4 +66,39 @@ def classer_olala(texte: str, consigne: str, n_max: int = 160) -> tuple[dict, fl
     try:
         return json.loads(blocs[-1]), secondes
     except (IndexError, json.JSONDecodeError):
+        return {}, secondes
+
+
+def attendre_serveur(delai: float = 120) -> None:
+    """Attend que le conteneur llama-server ait chargé le modèle."""
+    fin = time.time() + delai
+    while time.time() < fin:
+        try:
+            with urllib.request.urlopen(OLALA_URL + "/health", timeout=2) as r:
+                if json.load(r).get("status") == "ok":  # réponse propre à llama-server
+                    return
+        except (urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+            pass
+        time.sleep(1)
+    raise TimeoutError(f"llama-server ne répond pas sur {OLALA_URL}")
+
+
+def classer_olala_serveur(texte: str, consigne: str, n_max: int = 160, temperature: float = 0.8) -> tuple[dict, float]:
+    """Comme classer_olala(), via l'API du conteneur llama-server. temperature=0 : réponse déterministe."""
+    corps = {
+        "prompt": construire_prompt(texte, consigne),
+        "json_schema": json.loads(SCHEMA.read_text()),  # la sortie doit respecter le schéma
+        "n_predict": n_max,
+        "temperature": temperature, "top_p": 0.9, "top_k": 40,  # 0.8 : réglage conseillé sur la fiche du modèle
+        "cache_prompt": True,                           # l'en-tête commun n'est calculé qu'une fois
+    }
+    requete = urllib.request.Request(OLALA_URL + "/completion", data=json.dumps(corps).encode(),
+                                     headers={"Content-Type": "application/json"})
+    debut = time.perf_counter()
+    with urllib.request.urlopen(requete, timeout=300) as r:
+        contenu = json.load(r)["content"]
+    secondes = time.perf_counter() - debut
+    try:
+        return json.loads(contenu), secondes
+    except json.JSONDecodeError:
         return {}, secondes

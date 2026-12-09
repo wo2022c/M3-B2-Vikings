@@ -1,0 +1,16 @@
+services:
+  # Olala servi par llama-server (fork OVHai-LLM), processeur seul
+  olala:
+    build: ./olala
+    image: olala-llama:7c8d1e7
+    entrypoint: llama-server
+    command: >
+      -m /models/Olala-v1.0-mini-7A1B-q5_k_m.gguf
+      -t ${THREADS:-8} -fa on -nr -ctk q8_0 -ctv q8_0
+      -c 8192 -np 1 --host 0.0.0.0 --port 8080
+    volumes:
+      # Poids téléchargés dans models/, en lecture seule
+      - ./models:/models:ro
+    ports:
+      # Accessible depuis ce poste seulement (8080 est déjà pris ici)
+      - "127.0.0.1:${OLALA_PORT:-8090}:8080"
