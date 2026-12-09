@@ -14,3 +14,26 @@ services:
     ports:
       # Accessible depuis ce poste seulement (8080 est déjà pris ici)
       - "127.0.0.1:${OLALA_PORT:-8090}:8080"
+
+  # Laya multilingual (modèle de décision de type Jev), processeur seul
+  laya:
+    build: ./jev
+    image: laya-serve:0.5.13
+    environment:
+      LAYA_THREADS: ${THREADS:-8}
+    volumes:
+      # Cache Hugging Face : poids téléchargés une fois
+      - ./models/hf:/hf
+    ports:
+      - "127.0.0.1:${LAYA_PORT:-8091}:8000"
+
+  # Strands Decider 2B (second candidat de la veille), processeur seul
+  strands:
+    build: ./strands
+    image: strands-decider:0.4.0
+    environment:
+      OMP_NUM_THREADS: ${THREADS:-8}
+    volumes:
+      - ./models/hf:/hf
+    ports:
+      - "127.0.0.1:${STRANDS_PORT:-8092}:8000"

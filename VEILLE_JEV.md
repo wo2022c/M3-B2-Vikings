@@ -29,9 +29,9 @@ Jev lui-même (TypeSafe AI) est fermé et accessible uniquement par API. Il est 
 
 | Modèle | Source (lien, date) | Principe | Modèle de base, taille | Licence du code | Licence des poids | Dernière mise à jour | Processeur seul ? | Français ? | Installé ? |
 |---|---|---|---|---|---|---|---|---|---|
-| Laya multilingual | [HF convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), sortie 18/09/2026 | Encodeur bidirectionnel, une tête de décision, un passage par question ; types `choice`, `score`, `noul` | mmBERT-base, 322 M | Apache-2.0 | Apache-2.0 | paquet `laya` 0.5.13, 07/12/2026 | Oui (193 à 464 ms par requête annoncés) | Oui, plus de 100 langues ; français non chiffré | Non |
+| Laya multilingual | [HF convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), sortie 18/09/2026 | Encodeur bidirectionnel, une tête de décision, un passage par question ; types `choice`, `score`, `noul` | mmBERT-base, 322 M | Apache-2.0 | Apache-2.0 | paquet `laya` 0.5.13, 07/12/2026 | Oui (193 à 464 ms par requête annoncés) | Oui, plus de 100 langues ; français non chiffré | Oui, conteneur (tâche 5) |
 | Laya (anglais) | [HF convaiinnovations/laya](https://huggingface.co/convaiinnovations/laya), 18/09/2026 | Idem | ModernBERT-large, 421 M | Apache-2.0 | Apache-2.0 | 07/12/2026 | Oui | Non (anglais) | Non |
-| Strands Decider 2B | [GitHub strands-labs/strands-decider](https://github.com/strands-labs/strands-decider), 01/10/2026 | Tête de génération retirée, tête de score d'environ 1 M de paramètres | Qwen3.5-2B, 1,9 B | non vérifiée | Apache-2.0 | paquet `strands-decider` 0.4.0, 20/11/2026 | Oui (CPU, GPU ou Apple) | Non indiqué | Non |
+| Strands Decider 2B | [GitHub strands-labs/strands-decider](https://github.com/strands-labs/strands-decider), 01/10/2026 | Tête de génération retirée, tête de score d'environ 1 M de paramètres | Qwen3.5-2B, 1,9 B | non vérifiée | Apache-2.0 | paquet `strands-decider` 0.4.0, 20/11/2026 | Oui (CPU, GPU ou Apple) | Non indiqué | Oui, conteneur (tâche 5) |
 | Verdict 1.4 | [GitHub Heman10x-NGU/Verdict-open-jev](https://github.com/Heman10x-NGU/Verdict-open-jev) | Encodeur bidirectionnel avec tête GLiClass | 151 M | Apache-2.0 | Apache-2.0 | Non indiquée | Oui (1,2 Go) | Non indiqué | Non |
 | GLiNER2.5-multi-Decide | [GitHub fastino-ai/GLiNER2](https://github.com/fastino-ai/GLiNER2) | Encodeur, classification par schéma ; confiance de l'option retenue seulement | mDeBERTa-v3-base, 287 M | Apache-2.0 | Non vérifiée (Apache-2.0 pour gliner2-large-v1) | paquet `gliner2` 2.2.0, 20/11/2026 | Oui (« CPU first ») | Oui, multilingue | Non |
 | GLiClass v3.0 | [HF knowledgator/gliclass-base-v3.0](https://huggingface.co/knowledgator/gliclass-base-v3.0), article du 11/08/2025 | Classifieur zero-shot, un passage, un score par étiquette | Encodeur non précisé, 187 M | Apache-2.0 (paquet) | Apache-2.0 | paquet `gliclass` 0.1.22, 31/10/2026 | Probable, non chiffré | Non indiqué | Non |
@@ -69,6 +69,12 @@ Points de vigilance :
 - Probabilités trop confiantes à la sortie, d'après la fiche : un seuil fixé sur `p_haute` est à mesurer, pas à supposer.
 
 **Second candidat à tester si Laya déçoit : Strands Decider 2B.** Il a un meilleur score au Decision Index (20,7) et tourne sur processeur, mais il est plus lent (1,9 B paramètres) et son support du français n'est pas documenté.
+
+Résultat mesuré en tâche 5 (60 avis, sans entraînement) :
+- Laya multilingual : 1 urgence haute sur 10 avec l'option la plus probable ; il faut un seuil de 0,05 pour les trouver toutes, avec 39 fausses alertes sur 50. Inutilisable pour l'urgence.
+- Strands Decider 2B : 7 sur 10 avec l'option la plus probable ; 10 sur 10 avec 2 à 4 fausses alertes pour un seuil de 0,25 à 0,30. 7,8 s par avis sur processeur, préchauffage de 10 min au démarrage.
+
+Le second candidat est donc meilleur que le modèle retenu au départ : le score au Decision Index (20,7 contre 9,2) annonçait mieux l'écart que la taille ou la licence.
 
 ## Ce que nous n'avons pas pu vérifier
 

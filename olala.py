@@ -2,7 +2,8 @@
 
 Exemple fourni pour la tâche 3, adapté :
 - llama.cpp (fork OVHai-LLM, commit 7c8d1e7) tourne dans un conteneur, cf. olala/Dockerfile ;
-- LLAMA_EXE pointe vers olala/llama-completion.sh, OLALA_GGUF vers les poids (.env) ;
+- classer_olala() lance llama-completion par « docker run » (Linux, macOS et Windows), ou LLAMA_EXE
+  s'il pointe vers un llama-completion compilé sur le poste ; OLALA_GGUF désigne les poids (.env) ;
 - llama-cli de ce fork échoue dès qu'un schéma JSON est imposé (« Failed to initialize samplers »).
   Le prompt est donc construit ici avec le gabarit d'Olala (olala/chat_template.jinja, copié de
   la fiche Hugging Face), raisonnement désactivé, puis passé à llama-completion avec le schéma.
@@ -26,6 +27,7 @@ ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 SCHEMA = ROOT / "schema_avis.json"
 OLALA_URL = os.environ.get("OLALA_URL", "http://127.0.0.1:8090")
+OLALA_IMAGE = os.environ.get("OLALA_IMAGE", "olala-llama:7c8d1e7")
 
 
 def _gabarit():
@@ -48,12 +50,26 @@ def construire_prompt(texte: str, consigne: str) -> str:
     return prompt + "<|channel_start|>final<|content|>"
 
 
+def _llama_completion() -> tuple[list[str], str, str]:
+    """Début de la commande, puis chemins des poids et du schéma tels que llama-completion les voit."""
+    gguf = Path(os.environ["OLALA_GGUF"])
+    gguf = gguf if gguf.is_absolute() else ROOT / gguf  # chemin relatif : depuis la racine du dépôt
+    if os.environ.get("LLAMA_EXE"):  # llama.cpp compilé sur le poste
+        return [os.environ["LLAMA_EXE"]], str(gguf), str(SCHEMA)
+    # Sinon, le conteneur : un lancement par avis, sans accès réseau, fichiers en lecture seule
+    debut = ["docker", "run", "--rm", "--network", "none",
+             "-v", f"{gguf.parent.resolve()}:/modele:ro", "-v", f"{ROOT.resolve()}:/depot:ro",
+             "--entrypoint", "llama-completion", OLALA_IMAGE]
+    return debut, f"/modele/{gguf.name}", f"/depot/{SCHEMA.name}"
+
+
 def classer_olala(texte: str, consigne: str, n_max: int = 160) -> tuple[dict, float]:
     """Classe un avis. Renvoie (réponse décodée, secondes). Réponse vide si le JSON est illisible."""
+    debut_commande, gguf, schema = _llama_completion()
     commande = [
-        os.environ["LLAMA_EXE"], "-m", os.environ["OLALA_GGUF"],
+        *debut_commande, "-m", gguf,
         "-no-cnv", "-p", construire_prompt(texte, consigne),  # prompt déjà mis en forme
-        "-jf", str(SCHEMA),                         # la sortie doit respecter le schéma
+        "-jf", schema,                              # la sortie doit respecter le schéma
         "-n", str(n_max), "-t", os.environ.get("THREADS", "6"), "-c", "4096",
         "-fa", "on", "-nr",                         # réglages processeur conseillés par la fiche
         "--temp", "0.8", "--top-p", "0.9", "--top-k", "40",  # réglages conseillés sur la fiche du modèle

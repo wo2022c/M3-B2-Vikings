@@ -57,7 +57,7 @@ Le notebook démarre le serveur et lui envoie chaque avis (`classer_olala_serveu
 docker compose up -d olala
 ```
 
-`classer_olala()` reste disponible : `LLAMA_EXE` pointe vers `olala/llama-completion.sh`, qui lance un conteneur par avis, sans accès réseau.
+`classer_olala()` reste disponible : il lance un conteneur par avis (`docker run`, sans accès réseau), sous Linux, macOS ou Windows.
 
 ## Règle
 
