@@ -37,3 +37,12 @@ services:
       - ./models/hf:/hf
     ports:
       - "127.0.0.1:${STRANDS_PORT:-8092}:8000"
+
+  # Ollama ( autre LLM local), processeur seul
+  ollama:
+    image: ollama/ollama:0.40.21
+    volumes:
+      # Modèles téléchargés une fois (ollama pull)
+      - ./models/ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
